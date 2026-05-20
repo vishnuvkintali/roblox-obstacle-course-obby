@@ -1,0 +1,315 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <Meta name="ExplicitAutoJoints">true</Meta>
+
+  <!-- ═══════════════════════════════════════════
+       SERVER SCRIPTS FOLDER
+  ════════════════════════════════════════════ -->
+  <Item class="Folder" referent="folder_server">
+    <Properties>
+      <string name="Name">ServerScripts</string>
+    </Properties>
+
+    <!-- GameManager -->
+    <Item class="Script" referent="script_gamemanager">
+      <Properties>
+        <string name="Name">GameManager</string>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- GameManager.server.lua
+-- Runs on the SERVER — like the referee of your game
+-- Handles players joining and leaving, and sets up the leaderboard
+
+local Players = game:GetService("Players")
+
+Players.PlayerAdded:Connect(function(player)
+    print(player.Name .. " has joined the game! Welcome!")
+
+    local leaderstats  = Instance.new("Folder")
+    leaderstats.Name   = "leaderstats"
+    leaderstats.Parent = player
+
+    local stage        = Instance.new("IntValue")
+    stage.Name         = "Stage"
+    stage.Value        = 1
+    stage.Parent       = leaderstats
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    print(player.Name .. " has left the game. Bye!")
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- CheckpointHandler -->
+    <Item class="Script" referent="script_checkpoint">
+      <Properties>
+        <string name="Name">CheckpointHandler</string>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- CheckpointHandler.server.lua
+-- Saves player progress when they touch a checkpoint part
+-- Checkpoint parts must be inside a Folder called "Checkpoints" in Workspace
+-- Name them: Checkpoint1, Checkpoint2, Checkpoint3 ...
+
+local checkpointsFolder = workspace:WaitForChild("Checkpoints")
+local Players           = game:GetService("Players")
+
+for _, checkpoint in ipairs(checkpointsFolder:GetChildren()) do
+    checkpoint.Touched:Connect(function(hit)
+        local character = hit.Parent
+        local player    = Players:GetPlayerFromCharacter(character)
+        if not player then return end
+
+        local leaderstats      = player:FindFirstChild("leaderstats")
+        local stage            = leaderstats and leaderstats:FindFirstChild("Stage")
+        local checkpointNumber = tonumber(checkpoint.Name:match("%d+"))
+
+        if stage and checkpointNumber and checkpointNumber > stage.Value then
+            stage.Value = checkpointNumber
+            print(player.Name .. " reached Stage " .. checkpointNumber .. "!")
+            local hrp = character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                hrp.CFrame = checkpoint.CFrame + Vector3.new(0, 5, 0)
+            end
+        end
+    end)
+end
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- KillBrick -->
+    <Item class="Script" referent="script_killbrick">
+      <Properties>
+        <string name="Name">KillBrick</string>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- KillBrick.server.lua
+-- Makes any Part named "KillBrick" in the game glow red and kill the player on touch
+-- Just name a Part "KillBrick" in Workspace — this script handles the rest!
+
+local function setupKillBrick(part)
+    part.BrickColor   = BrickColor.new("Bright red")
+    part.Transparency = 0.3
+    part.Material     = Enum.Material.Neon  -- makes it glow!
+
+    part.Touched:Connect(function(hit)
+        local humanoid = hit.Parent:FindFirstChildWhichIsA("Humanoid")
+        if humanoid then
+            humanoid.Health = 0
+        end
+    end)
+end
+
+-- Set up all kill bricks already in the game
+for _, obj in ipairs(workspace:GetDescendants()) do
+    if obj:IsA("BasePart") and obj.Name == "KillBrick" then
+        setupKillBrick(obj)
+    end
+end
+
+-- Also catch kill bricks added later
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("BasePart") and obj.Name == "KillBrick" then
+        setupKillBrick(obj)
+    end
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- MovingPlatform -->
+    <Item class="Script" referent="script_movingplatform">
+      <Properties>
+        <string name="Name">MovingPlatform</string>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- MovingPlatform.server.lua
+-- Makes any Part named "MovingPlatform" slide back and forth automatically
+-- Just name a Part "MovingPlatform" in Workspace — this script does the rest!
+
+local MOVE_DISTANCE = 20   -- how far it travels (in studs)
+local MOVE_SPEED    = 2    -- seconds to complete one trip
+
+local function setupMovingPlatform(platform)
+    platform.Anchored   = true
+    local startPosition = platform.Position
+    local endPos        = startPosition + Vector3.new(MOVE_DISTANCE, 0, 0)
+    local steps         = 100
+
+    task.spawn(function()
+        while true do
+            for i = 1, steps do
+                platform.CFrame = CFrame.new(startPosition:Lerp(endPos, i / steps))
+                task.wait(MOVE_SPEED / steps)
+            end
+            for i = 1, steps do
+                platform.CFrame = CFrame.new(endPos:Lerp(startPosition, i / steps))
+                task.wait(MOVE_SPEED / steps)
+            end
+        end
+    end)
+end
+
+for _, obj in ipairs(workspace:GetDescendants()) do
+    if obj:IsA("BasePart") and obj.Name == "MovingPlatform" then
+        setupMovingPlatform(obj)
+    end
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("BasePart") and obj.Name == "MovingPlatform" then
+        setupMovingPlatform(obj)
+    end
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+  </Item>
+
+  <!-- ═══════════════════════════════════════════
+       LOCAL SCRIPTS FOLDER
+  ════════════════════════════════════════════ -->
+  <Item class="Folder" referent="folder_local">
+    <Properties>
+      <string name="Name">LocalScripts</string>
+    </Properties>
+
+    <!-- PlayerGui -->
+    <Item class="LocalScript" referent="script_playergui">
+      <Properties>
+        <string name="Name">PlayerGui</string>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- PlayerGui.client.lua
+-- Runs on YOUR screen only — shows "Stage: X" at the top of the screen
+
+local Players     = game:GetService("Players")
+local player      = Players.LocalPlayer
+local leaderstats = player:WaitForChild("leaderstats")
+local stage       = leaderstats:WaitForChild("Stage")
+
+local screenGui              = Instance.new("ScreenGui")
+screenGui.Name               = "StageDisplay"
+screenGui.ResetOnSpawn       = false
+screenGui.Parent             = player.PlayerGui
+
+local label                  = Instance.new("TextLabel")
+label.Size                   = UDim2.new(0, 200, 0, 50)
+label.Position               = UDim2.new(0.5, -100, 0, 20)
+label.BackgroundColor3       = Color3.fromRGB(0, 0, 0)
+label.BackgroundTransparency = 0.5
+label.TextColor3             = Color3.fromRGB(255, 255, 255)
+label.TextScaled             = true
+label.Font                   = Enum.Font.GothamBold
+label.Text                   = "Stage: " .. stage.Value
+label.Parent                 = screenGui
+
+stage.Changed:Connect(function(newValue)
+    label.Text = "Stage: " .. newValue
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+  </Item>
+
+  <!-- ═══════════════════════════════════════════
+       MODULES FOLDER
+  ════════════════════════════════════════════ -->
+  <Item class="Folder" referent="folder_modules">
+    <Properties>
+      <string name="Name">Modules</string>
+    </Properties>
+
+    <!-- StageConfig -->
+    <Item class="ModuleScript" referent="script_stageconfig">
+      <Properties>
+        <string name="Name">StageConfig</string>
+        <ProtectedString name="Source"><![CDATA[
+-- StageConfig.lua
+-- A settings file — change these numbers to customize your game!
+-- Other scripts can load this with:  local Config = require(game.ReplicatedStorage.Modules.StageConfig)
+
+local StageConfig = {
+    TOTAL_STAGES = 10,
+
+    CHECKPOINT_COLORS = {
+        BrickColor.new("Bright green"),
+        BrickColor.new("Bright blue"),
+        BrickColor.new("Bright yellow"),
+        BrickColor.new("Hot pink"),
+        BrickColor.new("Cyan"),
+        BrickColor.new("Lime green"),
+        BrickColor.new("Bright orange"),
+        BrickColor.new("Purple"),
+        BrickColor.new("White"),
+        BrickColor.new("Gold"),
+    },
+
+    WIN_MESSAGE          = "You finished the Obby! YOU ARE AWESOME!!!",
+    WIN_MESSAGE_DURATION = 5,
+}
+
+return StageConfig
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+  </Item>
+
+  <!-- ═══════════════════════════════════════════
+       STARTER CHECKPOINTS (3 platforms to begin)
+  ════════════════════════════════════════════ -->
+  <Item class="Folder" referent="folder_checkpoints">
+    <Properties>
+      <string name="Name">Checkpoints</string>
+    </Properties>
+
+    <Item class="Part" referent="part_cp1">
+      <Properties>
+        <string name="Name">Checkpoint1</string>
+        <bool name="Anchored">true</bool>
+        <Vector3 name="Position">
+          <X>0</X><Y>0.5</Y><Z>0</Z>
+        </Vector3>
+        <Vector3 name="Size">
+          <X>10</X><Y>1</Y><Z>10</Z>
+        </Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+
+    <Item class="Part" referent="part_cp2">
+      <Properties>
+        <string name="Name">Checkpoint2</string>
+        <bool name="Anchored">true</bool>
+        <Vector3 name="Position">
+          <X>30</X><Y>0.5</Y><Z>0</Z>
+        </Vector3>
+        <Vector3 name="Size">
+          <X>10</X><Y>1</Y><Z>10</Z>
+        </Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+
+    <Item class="Part" referent="part_cp3">
+      <Properties>
+        <string name="Name">Checkpoint3</string>
+        <bool name="Anchored">true</bool>
+        <Vector3 name="Position">
+          <X>60</X><Y>0.5</Y><Z>0</Z>
+        </Vector3>
+        <Vector3 name="Size">
+          <X>10</X><Y>1</Y><Z>10</Z>
+        </Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+
+  </Item>
+
+</roblox>

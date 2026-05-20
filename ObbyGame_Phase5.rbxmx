@@ -1,0 +1,518 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <Meta name="ExplicitAutoJoints">true</Meta>
+
+  <Item class="Folder" referent="folder_server">
+    <Properties><string name="Name">ServerScripts</string></Properties>
+
+    <!-- GameManager -->
+    <Item class="Script" referent="s_gm">
+      <Properties>
+        <string name="Name">GameManager</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- Creates leaderstats slots. DataManager fills in the saved values.
+local Players = game:GetService("Players")
+Players.PlayerAdded:Connect(function(player)
+    print(player.Name .. " joined!")
+    local ls = Instance.new("Folder") ls.Name="leaderstats" ls.Parent=player
+    local stage = Instance.new("IntValue") stage.Name="Stage" stage.Value=1 stage.Parent=ls
+    local coins = Instance.new("IntValue") coins.Name="Coins" coins.Value=0 coins.Parent=ls
+end)
+Players.PlayerRemoving:Connect(function(p) print(p.Name.." left. Progress saved!") end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- DataManager — THE NEW PHASE 5 SCRIPT -->
+    <Item class="Script" referent="s_data">
+      <Properties>
+        <string name="Name">DataManager</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+-- Saves and loads player Stage + Coins using Roblox DataStore
+-- ⚠️ To test in Studio: Home → Game Settings → Security → Enable Studio Access to API Services
+
+local Players          = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local dataStore        = DataStoreService:GetDataStore("ObbyData_v1")
+local AUTO_SAVE        = 60  -- seconds between auto-saves
+
+local function loadData(player)
+    local ok, data = pcall(function() return dataStore:GetAsync("player_"..player.UserId) end)
+    local savedStage = (ok and data and data.stage) or 1
+    local savedCoins = (ok and data and data.coins) or 0
+    if not ok then warn("Could not load data for "..player.Name..". Starting fresh.") end
+
+    local ls = player:WaitForChild("leaderstats", 10)
+    if not ls then return end
+    local stageVal = ls:WaitForChild("Stage", 10)
+    local coinsVal = ls:WaitForChild("Coins", 10)
+    if stageVal then stageVal.Value = savedStage end
+    if coinsVal then coinsVal.Value = savedCoins end
+    print(player.Name.."'s data loaded! Stage:"..savedStage.." Coins:"..savedCoins)
+end
+
+local function saveData(player)
+    local ls = player:FindFirstChild("leaderstats") if not ls then return end
+    local s  = ls:FindFirstChild("Stage")
+    local c  = ls:FindFirstChild("Coins")
+    if not s or not c then return end
+    local ok, err = pcall(function()
+        dataStore:SetAsync("player_"..player.UserId, {stage=s.Value, coins=c.Value})
+    end)
+    if ok then print("Saved "..player.Name.."! Stage:"..s.Value.." Coins:"..c.Value)
+    else warn("Save failed for "..player.Name..": "..tostring(err)) end
+end
+
+local function autoSave(player)
+    task.spawn(function()
+        while player and player.Parent do
+            task.wait(AUTO_SAVE)
+            if player and player.Parent then saveData(player) end
+        end
+    end)
+end
+
+Players.PlayerAdded:Connect(function(p) loadData(p) autoSave(p) end)
+Players.PlayerRemoving:Connect(function(p) saveData(p) end)
+
+game:BindToClose(function()
+    for _, p in ipairs(Players:GetPlayers()) do saveData(p) end
+    task.wait(2)
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- CheckpointHandler -->
+    <Item class="Script" referent="s_cp">
+      <Properties>
+        <string name="Name">CheckpointHandler</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players")
+local cps=workspace:WaitForChild("Checkpoints")
+for _,cp in ipairs(cps:GetChildren()) do
+    cp.Touched:Connect(function(hit)
+        local player=Players:GetPlayerFromCharacter(hit.Parent) if not player then return end
+        local stage=player.leaderstats and player.leaderstats:FindFirstChild("Stage")
+        local num=tonumber(cp.Name:match("%d+"))
+        if stage and num and num>stage.Value then
+            stage.Value=num
+            local hrp=hit.Parent:FindFirstChild("HumanoidRootPart")
+            if hrp then hrp.CFrame=cp.CFrame+Vector3.new(0,5,0) end
+        end
+    end)
+end
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- KillBrick -->
+    <Item class="Script" referent="s_kb">
+      <Properties>
+        <string name="Name">KillBrick</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local function setup(p)
+    p.BrickColor=BrickColor.new("Bright red") p.Transparency=0.3 p.Material=Enum.Material.Neon
+    p.Touched:Connect(function(hit)
+        local char=hit.Parent local h=char:FindFirstChildWhichIsA("Humanoid") if not h then return end
+        local shield=char:FindFirstChild("HasShield")
+        if shield then shield:Destroy() local b=char:FindFirstChild("ShieldBubble") if b then b:Destroy() end
+        else h.Health=0 end
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="KillBrick" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="KillBrick" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- MovingPlatform -->
+    <Item class="Script" referent="s_mp">
+      <Properties>
+        <string name="Name">MovingPlatform</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local function setup(p) p.Anchored=true local s=p.Position local e=s+Vector3.new(20,0,0)
+    task.spawn(function() while true do
+        for i=1,100 do p.CFrame=CFrame.new(s:Lerp(e,i/100)) task.wait(0.02) end
+        for i=1,100 do p.CFrame=CFrame.new(e:Lerp(s,i/100)) task.wait(0.02) end
+    end end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="MovingPlatform" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="MovingPlatform" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- SpinningBlade -->
+    <Item class="Script" referent="s_sb">
+      <Properties>
+        <string name="Name">SpinningBlade</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local RS=game:GetService("RunService")
+local function setup(b) b.Anchored=true b.BrickColor=BrickColor.new("Dark grey") b.Material=Enum.Material.Metal
+    RS.Heartbeat:Connect(function(dt) b.CFrame=b.CFrame*CFrame.Angles(0,3*dt,0) end)
+    b.Touched:Connect(function(hit) local h=hit.Parent:FindFirstChildWhichIsA("Humanoid") if h then h.Health=0 end end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="SpinningBlade" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="SpinningBlade" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- ShrinkPlatform -->
+    <Item class="Script" referent="s_sp">
+      <Properties>
+        <string name="Name">ShrinkPlatform</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local function setup(p) p.Anchored=true p.BrickColor=BrickColor.new("Bright orange")
+    local orig=p.Size local busy=false
+    p.Touched:Connect(function(hit)
+        if busy then return end if not hit.Parent:FindFirstChildWhichIsA("Humanoid") then return end
+        busy=true
+        for i=1,30 do p.Size=orig*(1-i/30) p.Transparency=i/30 task.wait(0.05) end
+        p.CanCollide=false p.Transparency=1 task.wait(3)
+        p.Size=orig p.Transparency=0 p.CanCollide=true p.BrickColor=BrickColor.new("Bright orange") busy=false
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="ShrinkPlatform" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="ShrinkPlatform" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- BouncePad -->
+    <Item class="Script" referent="s_bp">
+      <Properties>
+        <string name="Name">BouncePad</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local function setup(p) p.Anchored=true p.BrickColor=BrickColor.new("Bright yellow") p.Material=Enum.Material.Neon
+    p.Touched:Connect(function(hit)
+        local hrp=hit.Parent:FindFirstChild("HumanoidRootPart")
+        if hrp and hit.Parent:FindFirstChildWhichIsA("Humanoid") then
+            hrp.AssemblyLinearVelocity=Vector3.new(hrp.AssemblyLinearVelocity.X,120,hrp.AssemblyLinearVelocity.Z)
+        end
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="BouncePad" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="BouncePad" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- DisappearPlatform -->
+    <Item class="Script" referent="s_dp">
+      <Properties>
+        <string name="Name">DisappearPlatform</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local function setup(p) p.Anchored=true p.BrickColor=BrickColor.new("Cyan")
+    task.spawn(function() while true do
+        p.Transparency=0 p.CanCollide=true task.wait(2)
+        for _=1,3 do p.Transparency=0.6 task.wait(0.1) p.Transparency=0 task.wait(0.1) end
+        p.Transparency=1 p.CanCollide=false task.wait(1.5)
+    end end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="DisappearPlatform" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="DisappearPlatform" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- ConveyorBelt -->
+    <Item class="Script" referent="s_cb">
+      <Properties>
+        <string name="Name">ConveyorBelt</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local RS=game:GetService("RunService")
+local function setup(belt) belt.Anchored=true belt.Material=Enum.Material.SmoothPlastic
+    local on={}
+    belt.Touched:Connect(function(hit) local hrp=hit.Parent:FindFirstChild("HumanoidRootPart") if hrp then on[hrp]=true end end)
+    belt.TouchEnded:Connect(function(hit) local hrp=hit.Parent:FindFirstChild("HumanoidRootPart") if hrp then on[hrp]=nil end end)
+    RS.Heartbeat:Connect(function()
+        for hrp in pairs(on) do
+            if not hrp or not hrp.Parent then on[hrp]=nil
+            else local push=belt.CFrame.LookVector*30
+                hrp.AssemblyLinearVelocity=Vector3.new(push.X,hrp.AssemblyLinearVelocity.Y,push.Z)
+            end
+        end
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="ConveyorBelt" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="ConveyorBelt" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- Coin -->
+    <Item class="Script" referent="s_coin">
+      <Properties>
+        <string name="Name">Coin</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local RS=game:GetService("RunService") local Players=game:GetService("Players")
+local function setup(coin)
+    coin.Anchored=true coin.BrickColor=BrickColor.new("Bright yellow") coin.Material=Enum.Material.Neon
+    coin.Shape=Enum.PartType.Cylinder coin.Size=Vector3.new(0.3,2,2) coin.CanCollide=false
+    local op=coin.Position local col=false
+    RS.Heartbeat:Connect(function() if not col then coin.CFrame=CFrame.new(op)*CFrame.Angles(0,tick()*2,math.rad(90)) end end)
+    coin.Touched:Connect(function(hit)
+        if col then return end local player=Players:GetPlayerFromCharacter(hit.Parent) if not player then return end
+        local c=player.leaderstats and player.leaderstats:FindFirstChild("Coins") if c then c.Value=c.Value+1 end
+        col=true coin.Transparency=1 task.wait(10) coin.Transparency=0 col=false
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="Coin" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="Coin" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- SpeedPad -->
+    <Item class="Script" referent="s_spd">
+      <Properties>
+        <string name="Name">SpeedPad</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players")
+local function setup(pad) pad.Anchored=true pad.BrickColor=BrickColor.new("Lime green") pad.Material=Enum.Material.Neon
+    local bb=Instance.new("BillboardGui") bb.Size=UDim2.new(0,100,0,40) bb.StudsOffset=Vector3.new(0,3,0) bb.Parent=pad
+    local lbl=Instance.new("TextLabel") lbl.Size=UDim2.new(1,0,1,0) lbl.BackgroundTransparency=1
+    lbl.TextColor3=Color3.fromRGB(0,255,0) lbl.TextScaled=true lbl.Font=Enum.Font.GothamBold lbl.Text="⚡ SPEED!" lbl.Parent=bb
+    pad.Touched:Connect(function(hit)
+        local char=hit.Parent local p=Players:GetPlayerFromCharacter(char) local h=char:FindFirstChildWhichIsA("Humanoid")
+        if not h or not p or char:FindFirstChild("SpeedBoostActive") then return end
+        local tag=Instance.new("BoolValue") tag.Name="SpeedBoostActive" tag.Parent=char
+        h.WalkSpeed=50 task.wait(5) if h and h.Parent then h.WalkSpeed=16 end tag:Destroy()
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="SpeedPad" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="SpeedPad" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- JumpPad -->
+    <Item class="Script" referent="s_jp">
+      <Properties>
+        <string name="Name">JumpPad</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players")
+local function setup(pad) pad.Anchored=true pad.BrickColor=BrickColor.new("Bright blue") pad.Material=Enum.Material.Neon
+    local bb=Instance.new("BillboardGui") bb.Size=UDim2.new(0,100,0,40) bb.StudsOffset=Vector3.new(0,3,0) bb.Parent=pad
+    local lbl=Instance.new("TextLabel") lbl.Size=UDim2.new(1,0,1,0) lbl.BackgroundTransparency=1
+    lbl.TextColor3=Color3.fromRGB(0,150,255) lbl.TextScaled=true lbl.Font=Enum.Font.GothamBold lbl.Text="🦘 JUMP!" lbl.Parent=bb
+    pad.Touched:Connect(function(hit)
+        local char=hit.Parent local p=Players:GetPlayerFromCharacter(char) local h=char:FindFirstChildWhichIsA("Humanoid")
+        if not h or not p or char:FindFirstChild("JumpBoostActive") then return end
+        local tag=Instance.new("BoolValue") tag.Name="JumpBoostActive" tag.Parent=char
+        h.JumpPower=120 task.wait(5) if h and h.Parent then h.JumpPower=50 end tag:Destroy()
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="JumpPad" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="JumpPad" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- ShieldPickup -->
+    <Item class="Script" referent="s_sh">
+      <Properties>
+        <string name="Name">ShieldPickup</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local RS=game:GetService("RunService") local Players=game:GetService("Players")
+local function setup(pickup)
+    pickup.Anchored=true pickup.BrickColor=BrickColor.new("Purple") pickup.Material=Enum.Material.Neon
+    pickup.Shape=Enum.PartType.Ball pickup.Size=Vector3.new(3,3,3) pickup.CanCollide=false
+    local op=pickup.Position local col=false
+    RS.Heartbeat:Connect(function() if not col then pickup.CFrame=CFrame.new(op+Vector3.new(0,math.sin(tick()*2)*0.5,0)) end end)
+    pickup.Touched:Connect(function(hit)
+        if col then return end local char=hit.Parent local p=Players:GetPlayerFromCharacter(char)
+        if not p or char:FindFirstChild("HasShield") then return end
+        col=true pickup.Transparency=1
+        local tag=Instance.new("BoolValue") tag.Name="HasShield" tag.Parent=char
+        local hrp=char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local b=Instance.new("Part") b.Name="ShieldBubble" b.Shape=Enum.PartType.Ball
+            b.Size=Vector3.new(6,6,6) b.BrickColor=BrickColor.new("Purple") b.Material=Enum.Material.Neon
+            b.Transparency=0.6 b.CanCollide=false b.Parent=char
+            local w=Instance.new("WeldConstraint") w.Part0=hrp w.Part1=b w.Parent=b
+        end
+        task.wait(15) pickup.Transparency=0 col=false
+    end)
+end
+for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name=="ShieldPickup" then setup(o) end end
+workspace.DescendantAdded:Connect(function(o) if o:IsA("BasePart") and o.Name=="ShieldPickup" then setup(o) end end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <!-- LobbySetup -->
+    <Item class="Script" referent="s_lobby">
+      <Properties>
+        <string name="Name">LobbySetup</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players")
+local lobby=Instance.new("Folder") lobby.Name="Lobby" lobby.Parent=workspace
+local floor=Instance.new("Part") floor.Size=Vector3.new(60,2,60) floor.Position=Vector3.new(-80,-1,0)
+floor.Anchored=true floor.BrickColor=BrickColor.new("Bright green") floor.Material=Enum.Material.SmoothPlastic floor.Parent=lobby
+local sign=Instance.new("Part") sign.Size=Vector3.new(30,8,1) sign.Position=Vector3.new(-80,12,-28)
+sign.Anchored=true sign.BrickColor=BrickColor.new("Dark blue") sign.Material=Enum.Material.SmoothPlastic sign.Parent=lobby
+local sg=Instance.new("SurfaceGui") sg.Face=Enum.NormalId.Front sg.Parent=sign
+local t1=Instance.new("TextLabel") t1.Size=UDim2.new(1,0,0.55,0) t1.BackgroundTransparency=1
+t1.TextColor3=Color3.fromRGB(255,215,0) t1.TextScaled=true t1.Font=Enum.Font.GothamBold t1.Text="🏆 SUPER OBBY 🏆" t1.Parent=sg
+local t2=Instance.new("TextLabel") t2.Size=UDim2.new(1,0,0.4,0) t2.Position=UDim2.new(0,0,0.55,0)
+t2.BackgroundTransparency=1 t2.TextColor3=Color3.fromRGB(200,255,200) t2.TextScaled=true t2.Font=Enum.Font.Gotham
+t2.Text="Step on the GREEN pad to start!" t2.Parent=sg
+local playPad=Instance.new("Part") playPad.Name="PlayPad" playPad.Size=Vector3.new(10,1,10)
+playPad.Position=Vector3.new(-80,0.5,0) playPad.Anchored=true playPad.BrickColor=BrickColor.new("Bright green")
+playPad.Material=Enum.Material.Neon playPad.Parent=lobby
+local bb=Instance.new("BillboardGui") bb.Size=UDim2.new(0,160,0,60) bb.StudsOffset=Vector3.new(0,4,0) bb.Parent=playPad
+local lbl=Instance.new("TextLabel") lbl.Size=UDim2.new(1,0,1,0) lbl.BackgroundTransparency=1
+lbl.TextColor3=Color3.fromRGB(0,255,100) lbl.TextScaled=true lbl.Font=Enum.Font.GothamBold lbl.Text="▶  PLAY" lbl.Parent=bb
+playPad.Touched:Connect(function(hit)
+    local char=hit.Parent local player=Players:GetPlayerFromCharacter(char)
+    local hrp=char and char:FindFirstChild("HumanoidRootPart") if not player or not hrp then return end
+    local cp1=workspace:FindFirstChild("Checkpoints") and workspace.Checkpoints:FindFirstChild("Checkpoint1")
+    if cp1 then hrp.CFrame=cp1.CFrame+Vector3.new(0,5,0) end
+end)
+local colors={"Bright red","Bright blue","Bright yellow","Hot pink","Cyan","Purple"}
+local positions={Vector3.new(-55,5,-25),Vector3.new(-55,5,25),Vector3.new(-80,5,-30),Vector3.new(-80,5,30),Vector3.new(-105,5,-25),Vector3.new(-105,5,25)}
+for i,pos in ipairs(positions) do
+    local p=Instance.new("Part") p.Size=Vector3.new(3,10,3) p.Position=pos p.Anchored=true
+    p.BrickColor=BrickColor.new(colors[i]) p.Material=Enum.Material.Neon p.Parent=lobby
+end
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+  </Item>
+
+  <!-- LOCAL SCRIPTS -->
+  <Item class="Folder" referent="folder_local">
+    <Properties><string name="Name">LocalScripts</string></Properties>
+
+    <Item class="LocalScript" referent="s_hud">
+      <Properties>
+        <string name="Name">PlayerGui</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players") local RS=game:GetService("RunService")
+local player=Players.LocalPlayer local ls=player:WaitForChild("leaderstats")
+local stage=ls:WaitForChild("Stage") local coins=ls:WaitForChild("Coins")
+local WORLDS={{min=1,max=10,name="World 1 — Green Meadows"},{min=11,max=20,name="World 2 — Ice Cavern"},
+    {min=21,max=30,name="World 3 — Lava Zone"},{min=31,max=40,name="World 4 — Sky Kingdom"},{min=41,max=50,name="World 5 — Space Station"}}
+local function getWorld(s) for _,w in ipairs(WORLDS) do if s>=w.min and s<=w.max then return w.name end end return "Lobby" end
+local gui=Instance.new("ScreenGui") gui.Name="HUD" gui.ResetOnSpawn=false gui.Parent=player.PlayerGui
+local function lbl(sz,pos,col,a) local l=Instance.new("TextLabel") l.Size=sz l.Position=pos
+    l.BackgroundColor3=Color3.fromRGB(0,0,0) l.BackgroundTransparency=a or 0.5
+    l.TextColor3=col l.TextScaled=true l.Font=Enum.Font.GothamBold l.Parent=gui return l end
+local sL=lbl(UDim2.new(0,220,0,44),UDim2.new(0.5,-110,0,10),Color3.fromRGB(255,255,255))
+local wL=lbl(UDim2.new(0,280,0,28),UDim2.new(0.5,-140,0,58),Color3.fromRGB(180,230,255),0.6)
+local cL=lbl(UDim2.new(0,150,0,44),UDim2.new(1,-165,0,10),Color3.fromRGB(255,215,0))
+local tL=lbl(UDim2.new(0,150,0,44),UDim2.new(0,15,0,10),Color3.fromRGB(200,255,200))
+local pL=lbl(UDim2.new(0,280,0,50),UDim2.new(0.5,-140,1,-80),Color3.fromRGB(255,255,255))
+wL.Font=Enum.Font.Gotham pL.Visible=false
+sL.Text="Stage: "..stage.Value.." / 50" wL.Text=getWorld(stage.Value) cL.Text="🪙 "..coins.Value tL.Text="⏱ 00:00"
+stage.Changed:Connect(function(v) sL.Text="Stage: "..v.." / 50" wL.Text=getWorld(v) end)
+coins.Changed:Connect(function(v) cL.Text="🪙 "..v end)
+local st=tick()
+RS.Heartbeat:Connect(function()
+    local e=math.floor(tick()-st)
+    tL.Text=string.format("⏱ %02d:%02d",math.floor(e/60),e%60)
+    local char=player.Character if not char then pL.Visible=false return end
+    if char:FindFirstChild("SpeedBoostActive") then pL.Text="⚡ SPEED BOOST!" pL.TextColor3=Color3.fromRGB(0,255,0) pL.Visible=true
+    elseif char:FindFirstChild("JumpBoostActive") then pL.Text="🦘 JUMP BOOST!" pL.TextColor3=Color3.fromRGB(0,150,255) pL.Visible=true
+    elseif char:FindFirstChild("HasShield") then pL.Text="🛡 SHIELD ON!" pL.TextColor3=Color3.fromRGB(180,0,255) pL.Visible=true
+    else pL.Visible=false end
+end)
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+    <Item class="LocalScript" referent="s_win">
+      <Properties>
+        <string name="Name">WinScreen</string><bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players") local RS=game:GetService("RunService")
+local player=Players.LocalPlayer local ls=player:WaitForChild("leaderstats") local stage=ls:WaitForChild("Stage")
+local shown=false
+local COLORS={Color3.fromRGB(255,80,80),Color3.fromRGB(80,200,80),Color3.fromRGB(80,80,255),Color3.fromRGB(255,220,0),
+    Color3.fromRGB(255,100,200),Color3.fromRGB(0,220,220),Color3.fromRGB(200,100,255),Color3.fromRGB(255,160,0)}
+local function confetti(gui)
+    for i=1,80 do task.spawn(function()
+        task.wait(math.random()*3)
+        local p=Instance.new("Frame") p.Size=UDim2.new(0,math.random(8,20),0,math.random(8,20))
+        p.Position=UDim2.new(math.random(),0,-0.05,0) p.BackgroundColor3=COLORS[math.random(#COLORS)]
+        p.BorderSizePixel=0 p.Rotation=math.random(0,360) p.Parent=gui
+        local fall=math.random(200,500) local spin=math.random(-180,180) local drift=math.random(-30,30)
+        local conn conn=RS.Heartbeat:Connect(function(dt)
+            if not p or not p.Parent then conn:Disconnect() return end
+            p.Position=UDim2.new(p.Position.X.Scale+drift*dt/1000,0,p.Position.Y.Scale+fall*dt/1000,0)
+            p.Rotation=p.Rotation+spin*dt
+            if p.Position.Y.Scale>1.1 then p:Destroy() conn:Disconnect() end
+        end)
+    end) end
+end
+local function showWin()
+    if shown then return end shown=true
+    local gui=Instance.new("ScreenGui") gui.Name="WinScreen" gui.ResetOnSpawn=false
+    gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling gui.Parent=player.PlayerGui
+    local ov=Instance.new("Frame") ov.Size=UDim2.new(1,0,1,0) ov.BackgroundColor3=Color3.fromRGB(0,0,0)
+    ov.BackgroundTransparency=0.3 ov.BorderSizePixel=0 ov.Parent=gui
+    local box=Instance.new("Frame") box.Size=UDim2.new(0,500,0,300) box.Position=UDim2.new(0.5,-250,0.5,-150)
+    box.BackgroundColor3=Color3.fromRGB(20,20,40) box.BorderSizePixel=0 box.Parent=gui
+    local cr=Instance.new("UICorner") cr.CornerRadius=UDim.new(0,20) cr.Parent=box
+    local t=Instance.new("TextLabel") t.Size=UDim2.new(1,0,0.38,0) t.Position=UDim2.new(0,0,0.05,0)
+    t.BackgroundTransparency=1 t.TextColor3=Color3.fromRGB(255,215,0) t.TextScaled=true
+    t.Font=Enum.Font.GothamBold t.Text="🏆 YOU WIN! 🏆" t.Parent=box
+    local s=Instance.new("TextLabel") s.Size=UDim2.new(0.9,0,0.28,0) s.Position=UDim2.new(0.05,0,0.42,0)
+    s.BackgroundTransparency=1 s.TextColor3=Color3.fromRGB(200,255,200) s.TextScaled=true s.Font=Enum.Font.Gotham
+    s.Text="You finished all 50 stages!\nYOU ARE AWESOME!!!" s.Parent=box
+    local c=Instance.new("TextLabel") c.Size=UDim2.new(0.9,0,0.2,0) c.Position=UDim2.new(0.05,0,0.74,0)
+    c.BackgroundTransparency=1 c.TextColor3=Color3.fromRGB(255,215,0) c.TextScaled=true c.Font=Enum.Font.GothamBold
+    c.Text="🪙 Coins: "..ls:WaitForChild("Coins").Value c.Parent=box
+    confetti(gui)
+end
+stage.Changed:Connect(function(v) if v>=50 then showWin() end end)
+if stage.Value>=50 then showWin() end
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+
+  </Item>
+
+  <!-- MODULES -->
+  <Item class="Folder" referent="folder_modules">
+    <Properties><string name="Name">Modules</string></Properties>
+    <Item class="ModuleScript" referent="s_cfg">
+      <Properties>
+        <string name="Name">StageConfig</string>
+        <ProtectedString name="Source"><![CDATA[
+return { TOTAL_STAGES=50, WIN_MESSAGE="You finished the Obby! YOU ARE AWESOME!!!" }
+        ]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+
+  <!-- CHECKPOINTS -->
+  <Item class="Folder" referent="folder_cp">
+    <Properties><string name="Name">Checkpoints</string></Properties>
+    <Item class="Part" referent="cp1">
+      <Properties><string name="Name">Checkpoint1</string><bool name="Anchored">true</bool>
+        <Vector3 name="Position"><X>0</X><Y>0.5</Y><Z>0</Z></Vector3>
+        <Vector3 name="Size"><X>10</X><Y>1</Y><Z>10</Z></Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="cp2">
+      <Properties><string name="Name">Checkpoint2</string><bool name="Anchored">true</bool>
+        <Vector3 name="Position"><X>30</X><Y>0.5</Y><Z>0</Z></Vector3>
+        <Vector3 name="Size"><X>10</X><Y>1</Y><Z>10</Z></Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="cp3">
+      <Properties><string name="Name">Checkpoint3</string><bool name="Anchored">true</bool>
+        <Vector3 name="Position"><X>60</X><Y>0.5</Y><Z>0</Z></Vector3>
+        <Vector3 name="Size"><X>10</X><Y>1</Y><Z>10</Z></Vector3>
+        <BrickColor name="BrickColor">37</BrickColor>
+      </Properties>
+    </Item>
+  </Item>
+
+</roblox>
